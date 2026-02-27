@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { 
   ShoppingBag, Maximize, Zap, X, Truck, User, Mail, 
   MapPin, Phone, Calendar, Trash2, Star, ChevronRight, ChevronLeft,
-  LayoutDashboard, PackageCheck, PackageSearch, IndianRupee, TrendingUp, Filter, Lock, Plus, PlusCircle, Database, Image as ImageIcon, Upload, CheckCircle2, AlertCircle
+  LayoutDashboard, PackageCheck, PackageSearch, IndianRupee, TrendingUp, Filter, Lock, Plus, PlusCircle, Database, Image as ImageIcon, Upload, CheckCircle2, AlertCircle, ShoppingCart, BarChart3
 } from 'lucide-react';
 
 // --- TYPES ---
@@ -44,6 +44,7 @@ export default function Home() {
   const [localImgs, setLocalImgs] = useState<string[]>([]);
   const [newCatName, setNewCatName] = useState('');
   const [newCatBanner, setNewCatBanner] = useState('');
+  const [inventoryFilter, setInventoryFilter] = useState('All');
 
   // UI States
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -55,46 +56,46 @@ export default function Home() {
   const [deliveryEst, setDeliveryEst] = useState('');
   const [formData, setFormData] = useState({ name: '', number: '', mail: '', address: '', age: '' });
   const [toast, setToast] = useState<string | null>(null);
-  const [monthFilter, setMonthFilter] = useState('All');
 
-  // --- 2. LOCAL STORAGE LOGIC ---
-  useEffect(() => {
-    const savedProds = localStorage.getItem('morph_prods');
-    const savedCats = localStorage.getItem('morph_cats');
-    if (savedProds) setProducts(JSON.parse(savedProds));
-    else setProducts([
-        { id: 1, name: 'VECNA BUST', price: 'INR 449.00', tag: 'TOP SELLING', category: 'Stranger Things', imgs: ['/Strangerthings1.jpeg'], dimensions: '14.2cm H', stock: 'AVAILABLE', description: 'Terrifyingly detailed bust of the Curse of Hawkins.', reviews: [{user: "Arjun_X", rating: 5, comment: "Insane detail on the tentacles!"}] }
-    ]);
-    if (savedCats) setCategories(JSON.parse(savedCats));
-    setIsLoaded(true);
-
-    // Shift + A Shortcut
-    const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.shiftKey && e.key === 'A') {
-            setShowLogin(true);
-        }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  useEffect(() => {
-    if (isLoaded) {
-        localStorage.setItem('morph_prods', JSON.stringify(products));
-        localStorage.setItem('morph_cats', JSON.stringify(categories));
-    }
-  }, [products, categories, isLoaded]);
-
-  // --- 3. LOGIC ---
+  // --- 2. GLOBAL LOGIC (Scoped at Top) ---
+  
   const triggerToast = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 3000); };
+
+  const addToCart = (product: Product) => {
+    if (product.stock === 'OUT OF STOCK') return triggerToast("Sold Out");
+    setCartItems(prev => [...prev, product]);
+    setSelectedProduct(null);
+    setTimeout(() => setIsCartOpen(true), 400);
+  };
+
+  const removeFromCart = (index: number) => {
+    setCartItems(prev => prev.filter((_, i) => i !== index));
+  };
 
   const handlePincodeChange = (val: string) => {
     setPincode(val);
     if (val.length === 6) {
       const region = val.substring(0, 2);
-      if (['56', '57', '58', '59'].includes(region)) setDeliveryEst("3-4 Days (Karnataka Express)");
-      else setDeliveryEst("5-6 Days (National Shipping)");
+      if (['56', '57', '58', '59'].includes(region)) setDeliveryEst("3-4 Days (Karnataka)");
+      else setDeliveryEst("5-6 Days (National)");
     } else setDeliveryEst('');
+  };
+
+  const handleCheckout = () => {
+    if (!formData.name || cartItems.length === 0) return triggerToast("Details missing");
+    const newOrder: Order = {
+        id: `MOR-${Math.floor(1000 + Math.random() * 9000)}`,
+        customer: formData.name.toUpperCase(),
+        items: cartItems.map(i => i.name),
+        amount: totalPrice,
+        date: new Date().toLocaleDateString(),
+        status: 'Pending',
+        pincode: pincode
+    };
+    setOrders(prev => [newOrder, ...prev]);
+    setCartItems([]);
+    setIsCartOpen(false);
+    triggerToast("Order Transmitted!");
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>, target: 'product' | 'category') => {
@@ -113,36 +114,41 @@ export default function Home() {
 
   const handleUploadProduct = (e: React.FormEvent) => {
     e.preventDefault();
-    // Fixed pricing logic: ensures no accidental subtraction occurs during entry
+    const cleanPrice = parseFloat(newProd.price);
+    if (isNaN(cleanPrice)) return triggerToast("Invalid Price");
     const createdProduct: Product = {
         id: Date.now(),
         name: newProd.name.toUpperCase(),
         description: newProd.desc,
         dimensions: newProd.size,
-        price: `INR ${parseFloat(newProd.price).toFixed(2)}`,
+        price: `INR ${cleanPrice.toFixed(2)}`,
         category: newProd.category,
         tag: 'NEW DROP',
         imgs: localImgs.length > 0 ? localImgs : ['/Strangerthings1.jpeg'],
         stock: 'AVAILABLE',
         reviews: []
     };
-    setProducts([createdProduct, ...products]);
+    setProducts(prev => [createdProduct, ...prev]);
     setNewProd({ ...newProd, name: '', desc: '', size: '', price: '' });
     setLocalImgs([]);
     triggerToast("Artifact Deployed");
   };
 
   const handleAddCategory = () => {
-    if (!newCatName || !newCatBanner) return triggerToast("Need Name & Banner");
-    setCategories([...categories, { name: newCatName, banner: newCatBanner }]);
+    if (!newCatName || !newCatBanner) return triggerToast("Need Banner & Name");
+    setCategories(prev => [...prev, { name: newCatName, banner: newCatBanner }]);
     setNewCatName(''); setNewCatBanner(''); triggerToast("Series Created");
   };
 
   const deleteCategory = (catName: string) => {
-    if (categories.length <= 1) return triggerToast("Must have 1 category");
-    setCategories(categories.filter(c => c.name !== catName));
-    setProducts(products.filter(p => p.category !== catName));
+    if (categories.length <= 1) return triggerToast("Must keep 1 category");
+    setCategories(prev => prev.filter(c => c.name !== catName));
+    setProducts(prev => prev.filter(p => p.category !== catName));
     triggerToast(`${catName} Purged`);
+  };
+
+  const toggleStock = (id: number) => {
+    setProducts(prev => prev.map(p => p.id === id ? { ...p, stock: p.stock === 'AVAILABLE' ? 'OUT OF STOCK' : 'AVAILABLE' } : p));
   };
 
   const handleLogin = (e: React.FormEvent) => {
@@ -152,40 +158,42 @@ export default function Home() {
     } else triggerToast("Invalid Credentials");
   };
 
-  const toggleStock = (id: number) => {
-    setProducts(products.map(p => p.id === id ? { ...p, stock: p.stock === 'AVAILABLE' ? 'OUT OF STOCK' : 'AVAILABLE' } : p));
-  };
-
-  const deleteProduct = (id: number) => {
-    setProducts(products.filter(p => p.id !== id));
-    triggerToast("Artifact Deleted");
-  };
-
-  const addToCart = (product: Product) => {
-    if (product.stock === 'OUT OF STOCK') return triggerToast("Currently Unavailable");
-    setCartItems([...cartItems, product]);
-    setSelectedProduct(null);
-    setTimeout(() => setIsCartOpen(true), 400);
-  };
-
-  const removeFromCart = (index: number) => {
-    setCartItems(cartItems.filter((_, i) => i !== index));
-  };
-
   const nextImg = (e: React.MouseEvent) => { e.stopPropagation(); if (selectedProduct) setCurrentImgIdx((prev) => (prev + 1) % selectedProduct.imgs.length); };
   const prevImg = (e: React.MouseEvent) => { e.stopPropagation(); if (selectedProduct) setCurrentImgIdx((prev) => (prev - 1 + selectedProduct.imgs.length) % selectedProduct.imgs.length); };
-  const nextRev = () => { if (selectedProduct) setCurrentRevIdx((prev) => (prev + 1) % selectedProduct.reviews.length); };
-  const prevRev = () => { if (selectedProduct) setCurrentRevIdx((prev) => (prev - 1 + selectedProduct.reviews.length) % selectedProduct.reviews.length); };
+  const nextRev = () => { if (selectedProduct) setCurrentRevIdx((prev) => (prev + 1) % (selectedProduct.reviews.length || 1)); };
+  const prevRev = () => { if (selectedProduct) setCurrentRevIdx((prev) => (prev - 1 + (selectedProduct.reviews.length || 1)) % (selectedProduct.reviews.length || 1)); };
+
+  // --- 3. PERSISTENCE & COMPUTATION ---
+  useEffect(() => {
+    const savedProds = localStorage.getItem('morph_prods');
+    const savedCats = localStorage.getItem('morph_cats');
+    const savedOrders = localStorage.getItem('morph_orders');
+    if (savedProds) setProducts(JSON.parse(savedProds));
+    else setProducts([{ id: 1, name: 'VECNA BUST', price: 'INR 449.00', tag: 'TOP SELLING', category: 'Stranger Things', imgs: ['/Strangerthings1.jpeg'], dimensions: '14.2cm H', stock: 'AVAILABLE', description: 'Terrifying detail.', reviews: [] }]);
+    if (savedCats) setCategories(JSON.parse(savedCats));
+    if (savedOrders) setOrders(JSON.parse(savedOrders));
+    setIsLoaded(true);
+
+    const handleKeyDown = (e: KeyboardEvent) => { if (e.shiftKey && e.key === 'A') setShowLogin(true); };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  useEffect(() => { if (isLoaded) { 
+    localStorage.setItem('morph_prods', JSON.stringify(products)); 
+    localStorage.setItem('morph_cats', JSON.stringify(categories)); 
+    localStorage.setItem('morph_orders', JSON.stringify(orders));
+  } }, [products, categories, orders, isLoaded]);
 
   const storeProducts = useMemo(() => products.filter(p => p.category === activeCategory), [products, activeCategory]);
   
-  // Robust total price calculation using regex to extract digits only
-  const totalPrice = cartItems.reduce((acc, item) => {
-    const val = item.price.replace(/[^0-9.]/g, '');
-    return acc + parseFloat(val || '0');
-  }, 0);
+  const filteredInventory = useMemo(() => {
+    return inventoryFilter === 'All' ? products : products.filter(p => p.category === inventoryFilter);
+  }, [products, inventoryFilter]);
 
-  if (!isLoaded) return <div className="bg-black min-h-screen flex items-center justify-center text-[#6f01ff] font-black uppercase tracking-[2em]">Morphing...</div>;
+  const totalPrice = cartItems.reduce((acc, item) => acc + (parseFloat(item.price.replace(/[^0-9.]/g, '')) || 0), 0);
+
+  if (!isLoaded) return null;
 
   // --- 4. ADMIN VIEW ---
   if (view === 'admin') {
@@ -197,10 +205,27 @@ export default function Home() {
             <button onClick={() => setView('landing')} className="bg-white/10 px-8 py-3 rounded-full text-xs font-black uppercase hover:bg-white hover:text-black transition-all shadow-xl">Exit</button>
           </header>
 
+          {/* DASHBOARD STATS */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
+            <div className="bg-zinc-900 border border-[#6f01ff]/20 p-8 rounded-[3rem] shadow-2xl">
+                <div className="flex items-center gap-4 mb-4"><div className="p-3 bg-[#6f01ff]/10 rounded-2xl text-[#6f01ff]"><IndianRupee size={24}/></div><p className="text-[10px] font-black uppercase tracking-widest opacity-40">Revenue</p></div>
+                <h3 className="text-4xl font-black italic">₹{orders.reduce((a,b)=>a+b.amount, 0).toFixed(2)}</h3>
+            </div>
+            <div className="bg-zinc-900 border border-white/5 p-8 rounded-[3rem] shadow-xl">
+                <div className="flex items-center gap-4 mb-4"><div className="p-3 bg-blue-500/10 rounded-2xl text-blue-500"><ShoppingCart size={24}/></div><p className="text-[10px] font-black uppercase tracking-widest opacity-40">Orders</p></div>
+                <h3 className="text-4xl font-black italic">{orders.length}</h3>
+            </div>
+            <div className="bg-zinc-900 border border-white/5 p-8 rounded-[3rem] shadow-xl">
+                <div className="flex items-center gap-4 mb-4"><div className="p-3 bg-yellow-500/10 rounded-2xl text-yellow-500"><PackageSearch size={24}/></div><p className="text-[10px] font-black uppercase tracking-widest opacity-40">Products</p></div>
+                <h3 className="text-4xl font-black italic">{products.length}</h3>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
             <div className="lg:col-span-4 space-y-8">
+                {/* UPLOAD FORM */}
                 <div className="bg-zinc-900 border border-white/5 p-8 rounded-[3rem] shadow-xl">
-                    <h2 className="text-sm font-black uppercase italic mb-6 text-[#6f01ff]">New Artifact</h2>
+                    <h2 className="text-sm font-black uppercase italic mb-6 text-[#6f01ff]">Deploy Artifact</h2>
                     <form onSubmit={handleUploadProduct} className="space-y-4">
                         <input type="text" placeholder="NAME" required className="w-full bg-black border border-white/10 rounded-2xl py-4 px-6 text-xs font-bold outline-none" value={newProd.name} onChange={(e)=>setNewProd({...newProd, name: e.target.value})}/>
                         <textarea placeholder="DESCRIPTION" required rows={2} className="w-full bg-black border border-white/10 rounded-2xl py-4 px-6 text-xs font-bold outline-none" value={newProd.desc} onChange={(e)=>setNewProd({...newProd, desc: e.target.value})}/>
@@ -209,25 +234,26 @@ export default function Home() {
                         </select>
                         <div className="grid grid-cols-2 gap-4">
                             <input type="text" placeholder="SIZE" className="bg-black border border-white/10 rounded-2xl py-4 px-6 text-xs font-bold" value={newProd.size} onChange={(e)=>setNewProd({...newProd, size: e.target.value})}/>
-                            <input type="number" placeholder="PRICE" required className="bg-black border border-white/10 rounded-2xl py-4 px-6 text-xs font-bold" value={newProd.price} onChange={(e)=>setNewProd({...newProd, price: e.target.value})}/>
+                            <input type="number" step="0.01" placeholder="PRICE" required className="bg-black border border-white/10 rounded-2xl py-4 px-6 text-xs font-bold" value={newProd.price} onChange={(e)=>setNewProd({...newProd, price: e.target.value})}/>
                         </div>
-                        <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-white/5 border-dashed rounded-2xl cursor-pointer hover:bg-white/5 transition-all">
+                        <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-white/5 border-dashed rounded-2xl cursor-pointer">
                             <p className="text-[9px] font-bold opacity-30 uppercase">Images ({localImgs.length}/4)</p>
                             <input type="file" multiple className="hidden" onChange={(e)=>handleFileChange(e, 'product')}/>
                         </label>
-                        <button type="submit" className="w-full bg-[#6f01ff] text-white py-4 rounded-2xl font-black uppercase italic text-xs shadow-lg">Deploy Product</button>
+                        <button type="submit" className="w-full bg-[#6f01ff] text-white py-4 rounded-2xl font-black uppercase italic text-xs shadow-lg">Transmit</button>
                     </form>
                 </div>
 
-                <div className="bg-zinc-900 border border-white/5 p-8 rounded-[3rem]">
-                    <h2 className="text-sm font-black uppercase italic mb-6 text-blue-400">New Series Banner</h2>
+                {/* CATEGORY CONTROL */}
+                <div className="bg-zinc-900 border border-white/5 p-8 rounded-[3rem] shadow-xl">
+                    <h2 className="text-sm font-black uppercase italic mb-6 text-blue-400">Add Collection</h2>
                     <div className="space-y-4">
                         <input type="text" placeholder="SERIES NAME" className="w-full bg-black border border-white/10 rounded-2xl py-4 px-6 text-xs font-bold outline-none" value={newCatName} onChange={(e)=>setNewCatName(e.target.value)}/>
                         <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-white/5 border-dashed rounded-2xl cursor-pointer overflow-hidden">
-                            {newCatBanner ? <img src={newCatBanner} className="h-full w-full object-cover opacity-50"/> : <Upload size={20} className="opacity-20"/>}
+                            {newCatBanner ? <img src={newCatBanner} className="h-full w-full object-cover"/> : <Upload size={20} className="opacity-20"/>}
                             <input type="file" className="hidden" onChange={(e)=>handleFileChange(e, 'category')}/>
                         </label>
-                        <button onClick={handleAddCategory} className="w-full bg-blue-600 text-white py-4 rounded-2xl font-black uppercase italic text-xs shadow-lg">Create Series</button>
+                        <button onClick={handleAddCategory} className="w-full bg-blue-600 text-white py-4 rounded-2xl font-black uppercase italic text-xs shadow-lg">Deploy Series</button>
                     </div>
                 </div>
 
@@ -244,20 +270,59 @@ export default function Home() {
                 </div>
             </div>
 
+            {/* PIPELINES */}
             <div className="lg:col-span-8 space-y-8">
-                <div className="bg-zinc-900 border border-white/5 rounded-[3rem] overflow-hidden shadow-2xl">
-                    <div className="p-8 border-b border-white/5 bg-white/[0.02] flex justify-between items-center"><h2 className="text-sm font-black uppercase italic tracking-widest">Inventory Management</h2></div>
-                    <div className="overflow-x-auto">
+                {/* ORDER PIPELINE */}
+                <div className="bg-zinc-900 border border-[#6f01ff]/20 rounded-[3rem] overflow-hidden shadow-2xl">
+                    <div className="p-8 border-b border-white/5 bg-white/[0.02] flex justify-between items-center"><h2 className="text-sm font-black uppercase italic tracking-widest">Order Pipeline</h2></div>
+                    <div className="overflow-x-auto max-h-[400px]">
                         <table className="w-full text-left text-xs">
-                            <thead className="bg-white/5 uppercase text-[9px] font-black opacity-40"><tr className="border-b border-white/5"><th className="p-6">Product</th><th className="p-6">Status</th><th className="p-6">Action</th></tr></thead>
+                            <thead className="bg-black/50 sticky top-0 uppercase text-[9px] font-black opacity-40">
+                                <tr className="border-b border-white/5"><th className="p-6">ID</th><th className="p-6">Customer</th><th className="p-6">Amount</th><th className="p-6 text-right">Action</th></tr>
+                            </thead>
                             <tbody className="divide-y divide-white/5">
-                                {products.map(p => (
-                                    <tr key={p.id} className="hover:bg-white/[0.01]">
-                                        <td className="p-6"><div className="flex items-center gap-4"><img src={p.imgs[0]} className="w-10 h-10 rounded-lg object-cover" /><div><p className="font-black uppercase italic">{p.name}</p><p className="text-[9px] opacity-40 uppercase">{p.category}</p></div></div></td>
-                                        <td className="p-6"><button onClick={()=>toggleStock(p.id)} className={`px-3 py-1 rounded-full text-[9px] font-black uppercase transition-all ${p.stock==='AVAILABLE'?'bg-green-500/10 text-green-400':'bg-red-500/10 text-red-400'}`}>{p.stock}</button></td>
-                                        <td className="p-6"><button onClick={()=>deleteProduct(p.id)} className="text-red-500/30 hover:text-red-500 transition-colors"><Trash2 size={16}/></button></td>
+                                {orders.map(o => (
+                                    <tr key={o.id} className="hover:bg-white/[0.01]">
+                                        <td className="p-6 font-mono text-[#6f01ff] font-bold">{o.id}</td>
+                                        <td className="p-6 uppercase font-black italic">{o.customer}</td>
+                                        <td className="p-6 font-black">₹{o.amount.toFixed(2)}</td>
+                                        <td className="p-6 text-right"><button onClick={()=>setOrders(orders.filter(ord=>ord.id!==o.id))} className="text-red-500/30 hover:text-red-500"><Trash2 size={16}/></button></td>
                                     </tr>
                                 ))}
+                                {orders.length === 0 && (<tr><td colSpan={4} className="p-12 text-center opacity-10 font-black italic uppercase tracking-widest">Pipeline Clean</td></tr>)}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                {/* FILTERED INVENTORY */}
+                <div className="bg-zinc-900 border border-white/5 rounded-[3rem] overflow-hidden shadow-2xl">
+                    <div className="p-8 border-b border-white/5 bg-white/[0.02] flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                        <h2 className="text-sm font-black uppercase italic tracking-widest">Inventory Management</h2>
+                        <div className="flex items-center gap-3 bg-black/40 p-2 rounded-2xl border border-white/5">
+                            <Filter size={14} className="text-[#6f01ff] ml-2"/>
+                            <select 
+                              className="bg-transparent text-[10px] font-black uppercase outline-none cursor-pointer pr-4"
+                              value={inventoryFilter}
+                              onChange={(e) => setInventoryFilter(e.target.value)}
+                            >
+                                <option value="All">All Series</option>
+                                {categories.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
+                            </select>
+                        </div>
+                    </div>
+                    <div className="overflow-x-auto max-h-[500px]">
+                        <table className="w-full text-left text-xs">
+                            <tbody className="divide-y divide-white/5">
+                                {filteredInventory.map(p => (
+                                    <tr key={p.id} className="hover:bg-white/[0.01]">
+                                        <td className="p-6"><div className="flex items-center gap-4"><img src={p.imgs[0]} className="w-10 h-10 rounded-lg object-cover" /><p className="font-black uppercase italic">{p.name}</p></div></td>
+                                        <td className="p-6 font-bold">{p.price}</td>
+                                        <td className="p-6"><button onClick={()=>toggleStock(p.id)} className={`px-3 py-1 rounded-full text-[9px] font-black uppercase transition-all ${p.stock==='AVAILABLE'?'bg-green-500/10 text-green-400':'bg-red-500/10 text-red-400'}`}>{p.stock}</button></td>
+                                        <td className="p-6"><button onClick={()=>setProducts(products.filter(pr=>pr.id!==p.id))} className="text-red-500/30 hover:text-red-500"><Trash2 size={16}/></button></td>
+                                    </tr>
+                                ))}
+                                {filteredInventory.length === 0 && (<tr><td colSpan={4} className="p-12 text-center opacity-10 font-black italic uppercase">No Artifacts in this series</td></tr>)}
                             </tbody>
                         </table>
                     </div>
@@ -273,35 +338,22 @@ export default function Home() {
   if (view === 'landing') {
     return (
       <div className="bg-black min-h-screen font-sans text-white overflow-x-hidden animate-fade">
-        <div className="p-12 flex justify-center sticky top-0 z-[100]">
-           <img src="/pruple_png_main.png" alt="Logo" className="h-24 md:h-40 w-auto object-contain animate-pulse drop-shadow-[0_0_35px_rgba(111,1,255,0.7)]" />
-        </div>
-
+        <div className="p-12 flex justify-center sticky top-0 z-[100]"><img src="/pruple_png_main.png" alt="Logo" className="h-24 md:h-40 w-auto object-contain animate-pulse drop-shadow-[0_0_35px_rgba(111,1,255,0.7)]" /></div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4">
-          {categories.map((cat, idx) => {
-            const hasStock = products.some(p => p.category === cat.name);
-            return (
-              <div key={cat.name} onClick={() => { setActiveCategory(cat.name); setView('store'); }} className={`relative cursor-pointer group overflow-hidden rounded-[2.5rem] bg-zinc-900 border border-white/5 transition-all duration-700 ${idx === 0 ? 'h-[55vh] md:h-[65vh] md:col-span-2' : 'h-[45vh] md:h-[50vh]'}`}>
-                <img src={cat.banner} className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-all duration-[2s] opacity-90" />
-                <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent z-20" />
-                <div className="absolute bottom-12 left-12 z-30"><h2 className={`font-black italic uppercase tracking-tighter leading-none drop-shadow-2xl text-white ${idx === 0 ? 'text-5xl md:text-8xl' : 'text-3xl md:text-4xl'}`}>{cat.name}</h2><p className="text-[#6f01ff] font-black tracking-[0.5em] uppercase mt-6 text-[10px] flex items-center gap-3"><span className="w-2 h-2 bg-[#6f01ff] rounded-full animate-ping" /> ENTER VOID</p></div>
-              </div>
-            )
-          })}
-        </div>
-
-        <footer className="mt-40 p-24 text-center relative z-[200]">
-            <div onClick={() => setShowLogin(true)} className="inline-block cursor-pointer group">
-                <p className="text-[11px] font-black tracking-[1.5em] uppercase text-white/10 group-hover:text-[#6f01ff] transition-colors">Morph Studio × 2026</p>
-                <div className="h-px w-0 group-hover:w-full bg-[#6f01ff] transition-all duration-700 mx-auto mt-4 shadow-[0_0_10px_#6f01ff]" />
+          {categories.map((cat, idx) => (
+            <div key={cat.name} onClick={() => { setActiveCategory(cat.name); setView('store'); }} className={`relative cursor-pointer group overflow-hidden rounded-[2.5rem] bg-zinc-900 border border-white/5 transition-all duration-700 ${idx === 0 ? 'h-[55vh] md:h-[65vh] md:col-span-2' : 'h-[45vh] md:h-[50vh]'}`}>
+              <img src={cat.banner} className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-all duration-[2s] opacity-90" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent z-20" />
+              <div className="absolute bottom-12 left-12 z-30"><h2 className={`font-black italic uppercase tracking-tighter leading-none drop-shadow-2xl text-white ${idx === 0 ? 'text-5xl md:text-8xl' : 'text-3xl md:text-4xl'}`}>{cat.name}</h2><p className="text-[#6f01ff] font-black tracking-[0.5em] uppercase mt-6 text-[10px] flex items-center gap-3"><span className="w-2 h-2 bg-[#6f01ff] rounded-full animate-ping" /> ENTER VOID</p></div>
             </div>
-        </footer>
-        
+          ))}
+        </div>
+        <footer className="mt-40 p-24 text-center relative z-[200]"><div onClick={() => setShowLogin(true)} className="inline-block cursor-pointer group"><p className="text-[11px] font-black tracking-[1.5em] uppercase text-white/10 group-hover:text-[#6f01ff] transition-colors">Morph Studio × 2026</p></div></footer>
         {showLogin && (
             <div className="fixed inset-0 z-[600] flex items-center justify-center p-6 bg-black/95 backdrop-blur-sm animate-fade">
                 <div className="relative w-full max-w-sm bg-zinc-900 border border-[#6f01ff]/40 p-12 rounded-[3rem] shadow-2xl">
                     <button onClick={()=>setShowLogin(false)} className="absolute top-8 right-8 text-white/20 hover:text-white"><X size={20}/></button>
-                    <div className="flex flex-col items-center mb-8"><Lock className="text-[#6f01ff] mb-4" size={32}/><h2 className="text-xl font-black italic uppercase tracking-widest text-white">ACCESS HUB</h2></div>
+                    <div className="flex flex-col items-center mb-8"><Lock className="text-[#6f01ff] mb-4" size={32}/><h2 className="text-xl font-black italic uppercase text-white">ACCESS HUB</h2></div>
                     <form onSubmit={handleLogin} className="space-y-4">
                         <input type="text" placeholder="IDENTITY" className="w-full bg-black border border-white/10 rounded-2xl py-5 px-6 text-xs font-bold outline-none focus:border-[#6f01ff] uppercase" onChange={(e)=>setLoginCreds({...loginCreds, user: e.target.value})} />
                         <input type="password" placeholder="VOID PASS" className="w-full bg-black border border-white/10 rounded-2xl py-5 px-6 text-xs font-bold outline-none focus:border-[#6f01ff] uppercase" onChange={(e)=>setLoginCreds({...loginCreds, pass: e.target.value})} />
@@ -310,7 +362,6 @@ export default function Home() {
                 </div>
             </div>
         )}
-        {toast && <div className="fixed bottom-12 left-1/2 -translate-x-1/2 z-[1000] bg-white text-black px-12 py-5 rounded-full font-black uppercase italic text-xs shadow-2xl">{toast}</div>}
       </div>
     );
   }
@@ -350,35 +401,19 @@ export default function Home() {
             <div className="space-y-8">
               <h2 className="text-5xl md:text-6xl font-black italic uppercase text-white leading-tight">{selectedProduct.name}</h2>
               <p className="text-4xl font-black text-[#6f01ff] underline underline-offset-[12px] decoration-white/10">{selectedProduct.price}</p>
-              <div className="bg-[#6f01ff]/5 p-8 rounded-[3rem] border border-[#6f01ff]/20 text-[#e5c7f4] text-md leading-relaxed shadow-inner">{selectedProduct.description}</div>
+              <div className="bg-[#6f01ff]/5 p-8 rounded-[3rem] border border-[#6f01ff]/20 text-[#e5c7f4] text-md leading-relaxed shadow-inner min-h-[120px]">{selectedProduct.description}</div>
               <div className="flex items-center space-x-4 bg-white/5 p-6 rounded-2xl border border-white/10 text-xs font-black uppercase tracking-widest"><Maximize size={20} className="text-[#6f01ff]" />Dimension: {selectedProduct.dimensions}</div>
               
-              {/* Verified Swipeable Reviews */}
               <div className="border-t border-white/10 pt-10">
                 <p className="text-[11px] font-black text-[#6f01ff] uppercase tracking-[0.4em] mb-6">Verified Reports</p>
                 {selectedProduct.reviews.length > 0 ? (
                   <div className="relative bg-white/5 p-8 rounded-[2.5rem] border border-white/5 overflow-hidden shadow-2xl min-h-[140px]">
-                    <div className="animate-fade" key={`rev-${currentRevIdx}`}>
-                      <div className="flex justify-between items-center mb-3">
-                        <span className="text-xs font-bold text-white italic">{selectedProduct.reviews[currentRevIdx].user}</span>
-                        <div className="flex text-yellow-500 space-x-1"><Star size={14} fill="currentColor" /></div>
-                      </div>
-                      <p className="text-sm italic text-white/70 leading-relaxed">"{selectedProduct.reviews[currentRevIdx].comment}"</p>
-                    </div>
-                    {selectedProduct.reviews.length > 1 && (
-                      <div className="flex items-center justify-between mt-8 pt-5 border-t border-white/5">
-                        <button onClick={prevRev} className="text-white/20 hover:text-white transition-all"><ChevronLeft size={18}/></button>
-                        <span className="text-[10px] font-black text-white/30">{currentRevIdx + 1} / {selectedProduct.reviews.length}</span>
-                        <button onClick={nextRev} className="text-white/20 hover:text-white transition-all"><ChevronRight size={18}/></button>
-                      </div>
-                    )}
+                    <div className="animate-fade" key={`rev-${currentRevIdx}`}><div className="flex justify-between items-center mb-3"><span className="text-xs font-bold text-white italic">{selectedProduct.reviews[currentRevIdx].user}</span><div className="flex text-yellow-500 space-x-1"><Star size={14} fill="currentColor" /></div></div><p className="text-sm italic text-white/70 leading-relaxed">"{selectedProduct.reviews[currentRevIdx].comment}"</p></div>
                   </div>
-                ) : <p className="text-[10px] uppercase tracking-widest text-white/10 text-center italic">Scanning the void for feedback...</p>}
+                ) : <p className="text-[10px] uppercase tracking-widest text-white/10 text-center italic">Scanning the void feedback...</p>}
               </div>
 
-              <button disabled={selectedProduct.stock === 'OUT OF STOCK'} onClick={() => addToCart(selectedProduct)} className={`w-full text-white py-8 rounded-full font-black text-2xl transition-all transform active:scale-95 italic shadow-xl mt-10 ${selectedProduct.stock === 'OUT OF STOCK' ? 'bg-zinc-800 opacity-50 cursor-not-allowed' : 'bg-gradient-to-r from-[#6f01ff] to-[#9e4ffe] hover:scale-[1.02]'}`}>
-                {selectedProduct.stock === 'OUT OF STOCK' ? 'SOLD OUT' : 'ADD TO VOID +'}
-              </button>
+              <button disabled={selectedProduct.stock === 'OUT OF STOCK'} onClick={() => addToCart(selectedProduct)} className={`w-full text-white py-8 rounded-full font-black text-2xl transition-all transform active:scale-95 italic shadow-xl mt-10 hover:scale-[1.02] ${selectedProduct.stock === 'OUT OF STOCK' ? 'bg-zinc-800 cursor-not-allowed' : 'bg-[#6f01ff]'}`}>ADD TO VOID +</button>
             </div>
           </div>
         </div>
@@ -391,27 +426,31 @@ export default function Home() {
             <button onClick={() => setIsCartOpen(false)} className="absolute top-10 right-10 p-4 bg-white/5 rounded-full hover:bg-red-600 transition-all shadow-xl"><X size={24}/></button>
             <h2 className="text-4xl font-black italic uppercase text-[#6f01ff] mb-12 tracking-tighter text-center">The Haul</h2>
             <div className="space-y-4 mb-12">{cartItems.map((item, idx) => (
-                <div key={idx} className="flex justify-between items-center bg-white/5 p-7 rounded-[2rem] border border-white/5 shadow-xl transition-all hover:border-[#6f01ff]/30"><div><span className="font-black italic text-md uppercase block text-white">{item.name}</span><span className="text-[10px] text-[#6f01ff] font-bold uppercase">{item.dimensions}</span></div><div className="flex items-center space-x-6"><span className="text-white font-black text-md">{item.price}</span><button onClick={() => removeFromCart(idx)} className="p-2 text-white/20 hover:text-red-500 transition-colors"><Trash2 size={20} /></button></div></div>
+                <div key={`cart-${idx}`} className="flex justify-between items-center bg-white/5 p-7 rounded-[2rem] border border-white/5 shadow-xl transition-all hover:border-[#6f01ff]/30"><div><span className="font-black italic text-md uppercase block text-white">{item.name}</span><span className="text-[10px] text-[#6f01ff] font-bold uppercase">{item.dimensions}</span></div><div className="flex items-center space-x-6"><span className="text-white font-black text-md">{item.price}</span><button onClick={() => removeFromCart(idx)} className="p-2 text-white/20 hover:text-red-500 transition-colors"><Trash2 size={20} /></button></div></div>
             ))}</div>
             <div className="space-y-5">
               <input type="text" placeholder="NAME" className="w-full bg-black border border-white/10 rounded-3xl py-5 px-6 text-sm font-bold outline-none focus:border-[#6f01ff] transition-all" onChange={(e)=>setFormData({...formData, name: e.target.value})}/>
-              <div className="grid grid-cols-2 gap-5"><input type="text" placeholder="PHONE" className="bg-black border border-white/10 rounded-3xl py-5 px-6 text-sm font-bold outline-none focus:border-[#6f01ff]" onChange={(e)=>setFormData({...formData, number: e.target.value})}/><input type="text" placeholder="AGE" className="bg-black border border-white/10 rounded-3xl py-5 px-6 text-sm font-bold outline-none focus:border-[#6f01ff]" onChange={(e)=>setFormData({...formData, age: e.target.value})}/></div>
-              <input type="email" placeholder="EMAIL" className="w-full bg-black border border-white/10 rounded-3xl py-5 px-6 text-sm font-bold outline-none focus:border-[#6f01ff]" onChange={(e)=>setFormData({...formData, mail: e.target.value})}/>
+              <input type="text" placeholder="PHONE" className="w-full bg-black border border-white/10 rounded-3xl py-5 px-6 text-sm font-bold outline-none focus:border-[#6f01ff] transition-all" onChange={(e)=>setFormData({...formData, number: e.target.value})}/>
               <textarea placeholder="ADDRESS" rows={3} className="w-full bg-black border border-white/10 rounded-3xl py-5 px-6 text-sm font-bold outline-none focus:border-[#6f01ff] transition-all font-bold" onChange={(e)=>setFormData({...formData, address: e.target.value})}></textarea>
               <div className="bg-[#6f01ff]/5 border border-[#6f01ff]/20 p-8 rounded-[3rem] shadow-inner text-center">
-                <label className="text-[10px] font-black uppercase text-[#6f01ff] mb-4 block tracking-[0.3em]">Pincode Verification</label>
-                <input type="text" placeholder="6-DIGIT" maxLength={6} className="bg-black border border-white/10 rounded-2xl px-6 py-4 text-md w-full outline-none font-black text-[#6f01ff] tracking-[0.6em] text-center" onChange={(e) => handlePincodeChange(e.target.value)} />
-                {deliveryEst && <div className="mt-6 flex items-center justify-center space-x-4 text-green-400 font-black text-xs uppercase italic animate-bounce"><Truck size={22} /><span>{deliveryEst}</span></div>}
+                <input type="text" placeholder="6-DIGIT PIN" maxLength={6} className="bg-black border border-white/10 rounded-2xl px-6 py-4 text-md w-full outline-none font-black text-[#6f01ff] tracking-[0.6em] text-center" onChange={(e) => handlePincodeChange(e.target.value)} />
+                {deliveryEst && <div className="mt-4 flex items-center justify-center space-x-4 text-green-400 font-black text-xs uppercase italic animate-bounce"><Truck size={22} /><span>{deliveryEst}</span></div>}
               </div>
               <div className="pt-10 border-t border-white/10 text-center">
-                <div className="flex justify-between text-2xl font-black mb-10 italic uppercase tracking-tighter"><span>GRAND TOTAL</span><span className="text-[#6f01ff] font-black italic underline underline-offset-8 decoration-white/10">INR {totalPrice}.00</span></div>
-                <button disabled={cartItems.length === 0} className="w-full bg-white text-black py-8 rounded-full font-black text-2xl hover:bg-[#6f01ff] hover:text-white transition-all shadow-[0_20px_50px_rgba(255,255,255,0.1)] disabled:opacity-20 uppercase italic flex items-center justify-center gap-4">Checkout Now</button>
+                <div className="flex justify-between text-2xl font-black mb-10 italic uppercase tracking-tighter"><span>GRAND TOTAL</span><span className="text-[#6f01ff]">INR {totalPrice.toFixed(2)}</span></div>
+                <button onClick={handleCheckout} disabled={cartItems.length === 0} className="w-full bg-white text-black py-8 rounded-full font-black text-2xl hover:bg-[#6f01ff] hover:text-white transition-all shadow-xl disabled:opacity-20 uppercase italic flex items-center justify-center gap-4">Checkout Now</button>
               </div>
             </div>
           </div>
         </div>
       )}
       {toast && <div className="fixed bottom-12 left-1/2 -translate-x-1/2 z-[1000] bg-white text-black px-12 py-5 rounded-full font-black uppercase italic text-xs shadow-2xl">{toast}</div>}
+      <style jsx global>{`
+        @keyframes drawer { from { transform: translateX(100%); } to { transform: translateX(0); } }
+        .animate-drawer { animation: drawer 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
+        @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+        .animate-fade { animation: fade 0.6s ease-in-out; }
+      `}</style>
     </main>
   );
 }
